@@ -5,6 +5,7 @@ use tokio::task::JoinHandle;
 use tracing::{debug, trace, warn};
 
 use crate::browser::cdp::error::CdpError;
+use crate::browser::cdp::event::CdpEventDispatcher;
 use crate::browser::cdp::pending::{PendingRequestGuard, PendingRequests};
 use crate::browser::cdp::protocol::{parse_message, CdpMessage};
 use crate::browser::cdp::transport::WebSocketTransport;
@@ -23,7 +24,20 @@ pub struct CdpResponseDispatcher {
 impl CdpResponseDispatcher {
     /// Starts the response dispatcher, taking ownership of `transport`
     /// in a dedicated background Tokio task.
-    pub fn start(mut transport: WebSocketTransport) -> Self {
+    pub fn start(transport: WebSocketTransport) -> Self {
+        Self::start_internal(transport, None)
+    }
+
+    /// Starts the response dispatcher with an attached [`CdpEventDispatcher`]
+    /// sharing the same WebSocket receive loop.
+    pub fn start_with_events(transport: WebSocketTransport, events: CdpEventDispatcher) -> Self {
+        Self::start_internal(transport, Some(events))
+    }
+
+    fn start_internal(
+        mut transport: WebSocketTransport,
+        events: Option<CdpEventDispatcher>,
+    ) -> Self {
         let pending = PendingRequests::new();
         let pending_clone = pending.clone();
         let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
@@ -35,6 +49,9 @@ impl CdpResponseDispatcher {
                         debug!("CDP response dispatcher shutting down");
                         let _ = transport.close().await;
                         pending_clone.close_all();
+                        if let Some(ref evt_dispatcher) = events {
+                            evt_dispatcher.close_all();
+                        }
                         break;
                     }
                     recv = transport.receive_text() => {
@@ -45,7 +62,11 @@ impl CdpResponseDispatcher {
                                         pending_clone.resolve(resp);
                                     }
                                     Ok(CdpMessage::Event(evt)) => {
-                                        trace!(method = %evt.method, "ignoring CDP event in response dispatcher");
+                                        if let Some(ref evt_dispatcher) = events {
+                                            evt_dispatcher.dispatch(evt);
+                                        } else {
+                                            trace!(method = %evt.method, "ignoring CDP event in response dispatcher");
+                                        }
                                     }
                                     Err(err) => {
                                         warn!(error = %err, "ignoring invalid CDP protocol message");
@@ -55,11 +76,17 @@ impl CdpResponseDispatcher {
                             Ok(None) => {
                                 debug!("CDP WebSocket closed by remote peer");
                                 pending_clone.close_all();
+                                if let Some(ref evt_dispatcher) = events {
+                                    evt_dispatcher.close_all();
+                                }
                                 break;
                             }
                             Err(err) => {
                                 warn!(error = %err, "CDP WebSocket receive error");
                                 pending_clone.close_all();
+                                if let Some(ref evt_dispatcher) = events {
+                                    evt_dispatcher.close_all();
+                                }
                                 break;
                             }
                         }
@@ -341,5 +368,41 @@ mod tests {
 
         let err = guard.wait().await.unwrap_err();
         assert!(matches!(err, CdpError::DispatcherClosed));
+    }
+
+    #[tokio::test]
+    async fn start_with_events_routes_events_and_not_responses() {
+        let (port, listener) = spawn_mock_ws_server().await;
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut ws = accept_async(stream).await.expect("handshake");
+            ws.send(Message::Text(r#"{"id":1,"result":{"ok":true}}"#.into()))
+                .await
+                .expect("send response");
+            ws.send(Message::Text(
+                r#"{"method":"Page.loadEventFired","params":{"timestamp":9.5}}"#.into(),
+            ))
+            .await
+            .expect("send event");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        });
+
+        let transport = WebSocketTransport::connect(&format!("ws://127.0.0.1:{port}"))
+            .await
+            .expect("connect");
+        let events = CdpEventDispatcher::default();
+        let mut sub = events.subscribe_all().expect("subscribe");
+        let dispatcher = CdpResponseDispatcher::start_with_events(transport, events);
+
+        let guard = dispatcher.register(1).expect("register");
+        let resp = guard.wait().await.expect("wait");
+        assert_eq!(resp.id, 1);
+
+        let evt = sub.recv().await.expect("event");
+        assert_eq!(evt.method, "Page.loadEventFired");
+        assert!(sub.try_recv().is_err());
+
+        dispatcher.shutdown().await;
+        server.await.expect("server");
     }
 }

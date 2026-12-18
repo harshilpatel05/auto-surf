@@ -19,5 +19,7 @@ Chrome DevTools Protocol (CDP) client infrastructure.
 - **`pending.rs`**:
   - `PendingRequests` and `PendingRequestGuard`: Thread-safe `u64`-keyed registry of in-flight requests backed by `oneshot` channels, with `Drop`-based cancellation cleanup.
 - **`dispatcher.rs`**:
-  - `CdpResponseDispatcher`: Background Tokio task that continuously reads from `WebSocketTransport`, parses messages, and routes `CdpMessage::Response` to matching pending requests.
+  - `CdpResponseDispatcher`: Background Tokio task that continuously reads from `WebSocketTransport`, parses messages, routes `CdpMessage::Response` to matching pending requests, and (via `start_with_events`) routes `CdpMessage::Event` to `CdpEventDispatcher`.
+- **`event.rs`**:
+  - `CdpEventDispatcher`, `EventSubscription`, `DEFAULT_EVENT_CHANNEL_CAPACITY`: Thread-safe CDP event router with bounded per-subscriber `mpsc` channels (`subscribe_all`, `subscribe_method`) and drop-newest-on-full backpressure.
 - **`connection.rs`**: Placeholder for unified CDP connection management (upcoming).
