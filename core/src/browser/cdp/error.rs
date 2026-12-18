@@ -77,4 +77,20 @@ pub enum CdpError {
     /// Received an ambiguous, incomplete, or unsupported CDP message.
     #[error("invalid CDP protocol message: {0}")]
     InvalidProtocolMessage(String),
+
+    /// Attempted to register a request ID that is already pending.
+    #[error("duplicate CDP request ID: {0}")]
+    DuplicateRequestId(u64),
+
+    /// The response dispatcher has been closed or its connection terminated.
+    #[error("CDP response dispatcher is closed")]
+    DispatcherClosed,
+
+    /// The pending response channel was dropped before a response arrived.
+    #[error("CDP response channel dropped")]
+    ResponseChannelDropped,
+
+    /// Chromium returned a structured CDP error response.
+    #[error("CDP error {}: {}", .0.code, .0.message)]
+    CdpProtocolError(crate::browser::cdp::protocol::CdpErrorPayload),
 }
