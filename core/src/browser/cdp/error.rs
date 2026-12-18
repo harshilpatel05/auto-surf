@@ -69,4 +69,12 @@ pub enum CdpError {
     /// Operation attempted on a closed WebSocket connection.
     #[error("WebSocket connection is closed")]
     WebSocketClosed,
+
+    /// Failed to serialize or deserialize a CDP protocol message.
+    #[error("CDP protocol JSON error: {0}")]
+    ProtocolParseError(#[source] serde_json::Error),
+
+    /// Received an ambiguous, incomplete, or unsupported CDP message.
+    #[error("invalid CDP protocol message: {0}")]
+    InvalidProtocolMessage(String),
 }
