@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="Auto Surf Logo" width="180" />
+</p>
+
 # Auto Surf
 
 A browser automation engine built from scratch in Rust, inspired by Playwright.
