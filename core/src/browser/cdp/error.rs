@@ -1,11 +1,56 @@
 //! CDP error types.
 
+use std::path::PathBuf;
+use std::time::Duration;
 use thiserror::Error;
 
-/// Errors that can occur during CDP communication.
+/// Errors that can occur during CDP endpoint discovery and communication.
 #[derive(Debug, Error)]
 pub enum CdpError {
     /// Placeholder variant for unimplemented functionality.
     #[error("not yet implemented: {0}")]
     NotImplemented(&'static str),
+
+    /// Dynamic port discovery requires a configured `user_data_dir`.
+    #[error("user_data_dir must be configured when remote_debugging_port is 0")]
+    MissingUserDataDir,
+
+    /// The `DevToolsActivePort` file was not found at the expected path.
+    #[error("DevToolsActivePort file not found at: {0}")]
+    EndpointFileNotFound(PathBuf),
+
+    /// The `DevToolsActivePort` file contents were invalid or incomplete.
+    #[error("invalid DevToolsActivePort file at {path}: {reason}")]
+    InvalidEndpointFile { path: PathBuf, reason: String },
+
+    /// Failed to connect to Chromium's HTTP debugging endpoint.
+    #[error("HTTP connection to CDP endpoint failed: {0}")]
+    HttpConnectionFailed(#[source] reqwest::Error),
+
+    /// HTTP request to Chromium's debugging endpoint timed out.
+    #[error("HTTP request to CDP endpoint timed out: {0}")]
+    HttpTimeout(#[source] reqwest::Error),
+
+    /// Failed to parse JSON from `/json/version`.
+    #[error("invalid JSON response from /json/version: {0}")]
+    InvalidJsonResponse(#[source] serde_json::Error),
+
+    /// `/json/version` did not include `webSocketDebuggerUrl`.
+    #[error("missing webSocketDebuggerUrl in /json/version response")]
+    MissingWebSocketUrl,
+
+    /// `webSocketDebuggerUrl` is not a valid WebSocket URL.
+    #[error("invalid webSocketDebuggerUrl: {0}")]
+    InvalidWebSocketUrl(String),
+
+    /// Endpoint discovery did not succeed before the configured timeout.
+    #[error("CDP endpoint discovery timed out after {timeout:?} (last error: {last_error:?})")]
+    DiscoveryTimeout {
+        timeout: Duration,
+        last_error: Option<String>,
+    },
+
+    /// Generic I/O error.
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
 }
