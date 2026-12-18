@@ -53,4 +53,20 @@ pub enum CdpError {
     /// Generic I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+
+    /// Failed to establish a WebSocket connection.
+    #[error("WebSocket connection failed: {0}")]
+    WebSocketConnectFailed(#[source] tokio_tungstenite::tungstenite::Error),
+
+    /// Failed to send a WebSocket message.
+    #[error("WebSocket send failed: {0}")]
+    WebSocketSendFailed(#[source] tokio_tungstenite::tungstenite::Error),
+
+    /// Failed to receive a WebSocket message.
+    #[error("WebSocket receive failed: {0}")]
+    WebSocketReceiveFailed(#[source] tokio_tungstenite::tungstenite::Error),
+
+    /// Operation attempted on a closed WebSocket connection.
+    #[error("WebSocket connection is closed")]
+    WebSocketClosed,
 }
